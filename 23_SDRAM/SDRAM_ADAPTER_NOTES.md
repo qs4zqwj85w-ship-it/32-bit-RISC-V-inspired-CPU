@@ -9,6 +9,8 @@ sdram_adapter.sv wraps the stock sdram.v controller and presents a CPU-style req
 | On-chip BRAM | 0x00000000–0x00000FFF | 4 KiB |
 | External SDRAM | 0x00001000–0x00800FFF | 8 MiB |
 
+This is the CPU's decode window. In the integrated CPU–GPU system the same window is subdivided: framebuffers occupy the low part, the CPU application region starts at 0x00080000, and 0x00800000 is the GPU register window rather than SDRAM. See [GPU_extension.md](../GPU_extension.md) section 2 for the assignment.
+
 The CPU performs address decoding. The adapter expects a CPU byte address in the SDRAM window and subtracts the base 0x00001000 before issuing the controller request. It does not decode BRAM or MMIO.
 
 ## CPU-side interface
@@ -31,11 +33,15 @@ The CPU performs address decoding. The adapter expects a CPU byte address in the
 - Reads use one controller operation; the adapter shifts and extends subword data from the returned word.
 - The controller accepts one byte per write. SB uses one byte write, SH uses two, and SW uses four.
 - Misaligned SH/SW stores are suppressed, matching memory_subword.sv.
-- Periodic refresh requests are scheduled at approximately 15 μs intervals at 27 MHz. A pending refresh can be serviced between bytes of a multi-byte store.
+- Periodic refresh requests are scheduled at approximately 15 μs intervals at 27 MHz by `sdram_service.sv`. A pending refresh can be serviced between bytes of a multi-byte store.
 - The adapter buffers one CPU request; it is not a multi-request queue or burst interface.
 
 ## Integration and verification
 
-The adapter is instantiated by CPU in 19_CPU/CPU.sv. The CPU FSM waits in SDRAM_WAIT for request completion. The main FPGA wrapper, 19_CPU/cpu_fpga_top.sv, connects the controller to the Tang Nano 20K's special SDRAM port names. The main build includes the adapter, upstream controller, and its PLL source.
+The adapter is instantiated by CPU in 19_CPU/CPU.sv, so it is part of both the CPU-only and integrated designs. The CPU FSM waits in SDRAM_WAIT for request completion.
 
-The standalone controller and adapter test tops/build scripts remain available for isolated sanity checks. They are not run automatically by the main CPU build. See the [directory README](README.md) for overall integration and source attribution.
+In the earlier CPU-only build, `19_CPU/cpu_fpga_top.sv` connects it to `sdram.v` through `sdram_service.sv`, and the root `build.sh` includes the adapter, upstream controller, and its PLL source.
+
+In the integrated build (`27_CPU_GPU/cpu_gpu_top.sv`), the adapter's output feeds `27_CPU_GPU/cpu_mem_adapter.sv`, then `27_CPU_GPU/sdram_arb_rr.sv`, then the GPU's `sdram_ctrl` at 63 MHz. `sdram.v`, `sdram_service.sv`, and `gowin_rpll.v` are not instantiated there.
+
+The standalone controller and adapter test tops/build scripts remain available for isolated sanity checks. They are not run automatically by either build. See the [directory README](README.md) for overall integration and source attribution.

@@ -6,7 +6,7 @@ This document describes how the current RTL is organized and records the reasoni
 
 The CPU is a **32-bit, multi-cycle RISC-V-style processor** written in SystemVerilog. A finite-state machine controls a shared datapath, reusing functional units across instruction cycles instead of trying to complete every instruction in one cycle.
 
-The top-level CPU module is in `19_CPU/CPU.sv`. The FPGA wrapper is `19_CPU/cpu_fpga_top.sv`, targeting the Sipeed Tang Nano 20K and its Gowin GW2A-18C FPGA.
+The top-level CPU module is in `19_CPU/CPU.sv`. The FPGA wrapper for the earlier CPU-only system is `19_CPU/cpu_fpga_top.sv`, targeting the Sipeed Tang Nano 20K and its Gowin GW2A-18C FPGA. The current integrated CPU–GPU system has its own top level, `27_CPU_GPU/cpu_gpu_top.sv`; see [Integrated GPU architecture](#integrated-gpu-architecture).
 
 ## Datapath
 
@@ -52,9 +52,11 @@ The exact control signals and transitions are defined in `18_control_fsm/control
 
 The on-chip memory module, `06_memory/memory_subword.sv`, implements **4 KiB** of synchronous BRAM as 1024 words of 32 bits. Instructions and data share this memory image. It supports byte, halfword, and word stores, plus signed and unsigned byte/halfword loads and word loads. The firmware image is initialized through `program.hex` at build time.
 
-The CPU also has an external SDRAM path through `23_SDRAM/sdram_adapter.sv`. The CPU decodes addresses `0x00001000–0x00800FFF` as SDRAM, giving an 8 MiB window immediately above the 4 KiB BRAM region. The adapter subtracts the SDRAM base before passing the offset to the low-level controller. BRAM remains the low-address memory and holds the initial program image; SDRAM extends addressable memory for larger programs and data.
+The CPU also has an external SDRAM path through `23_SDRAM/sdram_adapter.sv`. The CPU decodes addresses `0x00001000–0x00800FFF` as SDRAM, giving an 8 MiB window immediately above the 4 KiB BRAM region. The adapter subtracts the SDRAM base before passing the offset to whatever low-level controller the top level provides. BRAM remains the low-address memory; SDRAM extends addressable memory for larger programs and data.
 
-The controller accepts byte writes, so the adapter splits halfword and word stores into two and four byte operations. Reads return a 32-bit controller word; the adapter shifts and sign- or zero-extends byte/halfword results to match CPU load behavior. Naturally aligned halfword and word stores are supported; misaligned SH/SW stores are suppressed, matching the BRAM module. The adapter buffers one CPU request and provides req_ready/done handshaking. It also schedules periodic refresh requests at approximately 15 μs intervals for the 27 MHz system clock.
+The controller accepts byte writes, so the adapter splits halfword and word stores into two and four byte operations. Reads return a 32-bit controller word; the adapter shifts and sign- or zero-extends byte/halfword results to match CPU load behavior. Naturally aligned halfword and word stores are supported; misaligned SH/SW stores are suppressed, matching the BRAM module. The adapter buffers one CPU request and provides req_ready/done handshaking. In the earlier CPU-only build it also schedules refresh requests at approximately 15 μs intervals for the 27 MHz system clock.
+
+In the integrated system this CPU-side adapter is unchanged, but the rest of the path is different. `27_CPU_GPU/cpu_mem_adapter.sv` receives the CPU's requests, splits off the GPU register window, buffers the application region with a four-word read-ahead line, and forwards SDRAM traffic to `27_CPU_GPU/sdram_arb_rr.sv`. The controller there is the GPU's `sdram_ctrl` running at 63 MHz, not `23_SDRAM/sdram.v`, and it serves the display, GPU, CPU, and program loader. The 8 MiB address window above still applies, but its contents are now assigned to framebuffers, the CPU application region, and the register window rather than being plain CPU memory. [GPU_extension.md](GPU_extension.md) section 2 has the exact map.
 
 The low-level `sdram.v` controller is based on the public Tang Nano 20K SDRAM controller by [nand2mario](https://github.com/nand2mario/sdram-tang-nano-20k), also used by NESTang. The controller source is retained rather than rewritten; the project-specific work is the CPU-facing adapter, address decode, byte-lane handling, and integration. The open-source-toolchain port used as a reference is [Seyviour's fork](https://github.com/Seyviour/sdram-tang-nano-20k-os-example), which identifies itself as a fork of the original design. See [SDRAM adapter notes](23_SDRAM/SDRAM_ADAPTER_NOTES.md) for details.
 
@@ -86,36 +88,135 @@ The M extension is split into two modules:
 
 The multiplier is combinational in the current RTL, while division/remainder takes multiple cycles. The divider is integrated into the CPU, but signed/unsigned edge cases and broader CPU-level behavior remain under verification.
 
-## Video output (HDMI connector, DVI-compatible TMDS)
+## Display output (HDMI connector, DVI-compatible TMDS)
 
-The video subsystem in 24_HDMI/ is integrated into 19_CPU/cpu_fpga_top.sv. It is currently a standalone test-pattern generator; it is **not yet connected to CPU memory, SDRAM, or a framebuffer**.
+The integrated system no longer uses a test-pattern generator. The GPU owns the display path: it draws into a framebuffer in SDRAM, and a scan-out engine reads that framebuffer and feeds the video pipeline.
 
-### Timing and test pattern
+### Framebuffer and scan-out
 
-- 720×480 active pixels; horizontal total 858 pixel clocks and vertical total 525 lines.
-- 27 MHz pixel clock, approximately 59.94 frames per second.
-- Horizontal sync is low over pixel counts 736–797; vertical sync is low over lines 489–494.
-- The active image is split into three vertical regions: red, green, and blue. The bars were deliberately chosen as a simple pattern to prove that all three color channels are being driven.
+- The framebuffers live in SDRAM, 240 KiB each, holding 320×240 RGB565 content with two pixels per 32-bit word (low half = even `x`). The GPU keeps separate display and drawing bases so the application can draw into one buffer and then swap.
+- `fb_line` performs bitmap scan-out. It requests a line from SDRAM through the arbiter, composes it in the system clock domain, and presents it to the pixel domain through a dual-clock line buffer and toggle synchroniser. That buffer is what decouples SDRAM latency from pixel-rate output.
+- `vdp_video` generates 640×480 at approximately 60 Hz and selects framebuffer pixels instead of the upstream test pattern. The GPU's original pattern generator (`vdp_core`) is still elaborated but optimised away when `fb_en = 1`.
+- Three TMDS encoders and the Gowin `OSER10` serialisers in `dvi_tx` drive the four differential pairs. The connector is HDMI-shaped, but the design sends DVI-compatible TMDS video only: there is no audio or InfoFrame implementation.
+- The top-level HDMI pins use the Tang Nano 20K DVI/TMDS pairs: clock 33/34, data0 35/36, data1 37/38, and data2 39/40, matching the [Sipeed Tang Nano 20K schematic, revision 3921](https://dl.sipeed.com/fileList/TANG/Nano_20K/2_Schematic/Tang_Nano_20K_3921_Schematics.pdf).
 
-The initial choice of 480-line video was partly motivated by the thought that **“I thought flappy bird with 480 be kinda sick.”** It was a practical starting resolution rather than a final display target.
+### Clocks
 
-### Encoding and clocks
+`cpu_gpu_clocks.sv` derives every clock from the 27 MHz board oscillator with the device's two `rPLL`s:
 
-video_timing.sv generates pixel coordinates, sync, and active-video signals. video_pattern.sv generates RGB values, with black during blanking. Three instances of tmds_encoder.sv encode red, green, and blue into 10-bit TMDS symbols; the blue channel also carries horizontal and vertical control symbols during blanking.
+| Clock | Frequency | Loads |
+|---|---|---|
+| `clk_sys` | 63.0 MHz | CPU, GPU command and register logic, arbiter, SDRAM controller, UART, line-buffer system side |
+| `clk_pix` | 25.2 MHz | Video timing, TMDS encoding, line-buffer read side |
+| `clk_ser` | 126.0 MHz | TMDS serialisers only |
 
-The board's 27 MHz clock drives pixel timing and TMDS encoding. A separate gowin_hdmi_pll.sv instance generates a nominal 135 MHz (5× pixel clock) serializer clock for the three Gowin OSER10 primitives in serializer.sv. Serialized blue, green, and red are mapped to TMDS data lanes 0, 1, and 2. A fourth differential output carries the pixel clock. The output wrapper currently instantiates Gowin TLVDS_OBUF.
+The CPU therefore runs at 63 MHz rather than the 27 MHz of the earlier CPU-only build. The only clock-domain crossings are the GPU's own: the `fb_line` request and line-buffer path between `clk_sys` and `clk_pix`, and the pixel-to-serialiser path inside `dvi_tx`. No crossing was added to the CPU datapath.
 
-The connector is HDMI-shaped but the current design sends DVI-compatible TMDS video only; there is no HDMI audio or InfoFrame implementation. The top-level HDMI pins are constrained to the Tang Nano 20K DVI/TMDS pairs: clock 33/34, data0 35/36, data1 37/38, and data2 39/40, corresponding to the [Sipeed Tang Nano 20K schematic, revision 3921](https://dl.sipeed.com/fileList/TANG/Nano_20K/2_Schematic/Tang_Nano_20K_3921_Schematics.pdf).
+### Verification status
 
-### Current verification status
+The design has been synthesized, placed, routed, packed, and programmed. **Physical HDMI output has not been observed**, so there is no evidence yet that a monitor locks to the signal, that serialiser bit order and phase are correct, or that the electrical output is adequate. The build also has no timing constraints and does not establish closure at 25.2 MHz or 126 MHz; see [GPU_extension.md](GPU_extension.md) section 8.5.
 
-The full design passed synthesis, place-and-route, bitstream packing, and programming through openFPGALoader. The programming log reported JTAG at 6 MHz, SRAM loading at 100%, and DONE. **The HDMI output is successfully built and programmed, but physical output has not been tested** because no monitor was available. A successful FPGA build does not establish that a monitor locks to the signal or that serializer bit order, phase, and electrical output are correct; those remain hardware-verification tasks.
+### Earlier standalone video bring-up
+
+Before the GPU integration, `24_HDMI/` provided a standalone test-pattern pipeline for the CPU-only top level: 720×480 active pixels, a 27 MHz pixel clock (59.94 Hz), three vertical RGB bars, and a 135 MHz serialiser clock from a dedicated HDMI PLL. That design was how I first proved that all three TMDS channels could be driven, and the rationale is recorded below. It is retained in `24_HDMI/` for reference and is still used by `19_CPU/cpu_fpga_top.sv` and the root `build.sh`, but it is **not** instantiated by `27_CPU_GPU/cpu_gpu_top.sv`.
+
+## Integrated GPU architecture
+
+The project has evolved from a CPU with a standalone video test-pattern generator into a system with an integrated **2D graphics processor**. The CPU remains the main processor and acts as the host for the GPU. Instead of having the CPU calculate and write every individual pixel, firmware can submit graphics commands to the GPU, which handles the corresponding drawing operations in hardware.
+
+The integrated GPU is based on the Tiny GPU RTL in `third_party/tang-tiny-gpu/rtl/vdp/gpu.sv`, instantiated with `GPU3D=0`. This selects the reduced 2D configuration. The GPU is command-driven: it receives 32-bit command words through a FIFO, interprets each command, and carries out the requested graphics operation.
+
+The implemented command operations include:
+
+- **Drawing:** clear, fill rectangle, draw point, draw line, and set a clipping region.
+- **Image operations:** upload image data, BLIT, and stretch BLIT. The source supports transparency, horizontal and vertical flipping, and several supported pixel formats.
+- **Framebuffer control:** swap the drawing and display framebuffer bases.
+- **Synchronization:** wait for a display line or vertical blank.
+- **Configuration:** write GPU registers that control graphics and display settings.
+
+The GPU source also contains a 3D command path, but it is disabled in this configuration. The current top-level integration focuses on the bitmap framebuffer path. Other components present in the original GPU design, such as tile and sprite layers, the 3D pipeline, and audio output, are not included in this reduced system.
+
+### CPU–GPU interface
+
+I wanted the CPU to be able to control the GPU through a clear hardware/software interface rather than directly managing its internal drawing logic. I therefore added a memory-mapped interface in `27_CPU_GPU/cpu_gpu_mmio.sv`.
+
+The CPU can submit a 32-bit command word through `GPU_CMD`. The interface places the word into a command FIFO, and the GPU processes commands independently through its command-execution FSM. The CPU can also read GPU status, select GPU registers, access register data, and flush the command FIFO.
+
+One detail I wanted to handle carefully was what happens when the FIFO is full. The command interface uses the GPU's `ext_valid`, `ext_word`, and `ext_ready` handshake. The bridge holds a command until the GPU accepts it, rather than assuming that every submitted word can be accepted immediately. This allows the CPU to stall while waiting for FIFO space instead of silently losing a command.
+
+The CPU and GPU therefore have different responsibilities: the CPU runs the application and decides what graphics work should happen, while the GPU executes the graphics commands. This is a relatively simple host-and-accelerator model, and it gives me a starting point for experimenting with hardware-accelerated graphics without having to design a complete graphics programming model from scratch.
+
+### Framebuffer and display pipeline
+
+The GPU owns the display pipeline in the integrated configuration. It draws into a framebuffer in external SDRAM, while the display path reads framebuffer data and sends it to the video output.
+
+The current reduced integration uses the bitmap framebuffer path rather than the original full display compositor; the line buffer, timing, and clocks are described in [Display output](#display-output-hdmi-connector-dvi-compatible-tmds) above.
+
+The GPU supports separate drawing and display framebuffer bases. This allows the application to draw into one buffer while the other is being displayed, then request a framebuffer swap. The GPU waits for the display-side base update to be acknowledged before continuing the swap operation. This is useful for avoiding display changes in the middle of a frame.
+
+### Shared SDRAM and arbitration
+
+The CPU, GPU, display system, and UART program loader all use the same external SDRAM controller. I chose to keep one shared controller rather than introduce separate memory controllers for each subsystem. This means the different clients need to share access to the same memory interface.
+
+The arbiter in `27_CPU_GPU/sdram_arb_rr.sv` has four clients:
+
+- Display scan-out
+- GPU drawing engine
+- CPU instruction and data accesses
+- UART program loader
+
+Display scan-out receives the highest priority because it has a hard timing requirement. If the display cannot obtain framebuffer data in time, the video output can underflow. The other three clients use round-robin arbitration. This gives the CPU, GPU, and loader opportunities to access SDRAM without allowing one continuously requesting client to dominate the others indefinitely at the transaction-grant level.
+
+I considered this an important integration problem because the GPU can generate many memory requests while drawing or copying images, but the CPU still needs to fetch and execute instructions. At the same time, the display cannot simply wait for either of them to finish. The arbitration policy reflects these different requirements: protect display output first, then share the remaining memory access opportunities.
+
+The CPU also has a small read-ahead buffer for accesses in its designated application-memory region. This helps sequential instruction fetches without changing the shared-controller architecture. The GPU and display use their own memory-access paths through the arbiter.
+
+### Why add a GPU?
+
+I wanted to move beyond having the CPU generate graphics entirely in software. Drawing pixels one at a time is useful for learning how a framebuffer works, but it also makes the CPU responsible for a large amount of repetitive graphics work. A hardware graphics engine gives the system a way to perform operations such as filling rectangles, drawing lines, and copying images without requiring the CPU to calculate every pixel itself.
+
+I also wanted the project to become capable of running more interesting visual applications. My longer-term target is to experiment with 2.5D games such as Doom and Wolfenstein. I chose to start with a reduced 2D GPU integration rather than immediately attempting a much more complicated 3D graphics pipeline. It gives me a smaller system to understand, integrate, and test first.
+
+The current GPU is a command-driven 2D graphics engine, not a general-purpose shader processor. Its command interface and drawing operations provide a foundation for future graphics applications, but they do not by themselves establish compatibility with those games. The integrated CPU–GPU system still needs further software and hardware validation.
+
+### Why share SDRAM between the CPU and GPU?
+
+Both processors need access to external memory, so using one SDRAM controller keeps the overall system simpler and avoids introducing a separate memory subsystem for the GPU. The trade-off is contention: CPU accesses, GPU drawing operations, program loading, and display scan-out all compete for the same resource.
+
+This makes memory arbitration part of the system architecture rather than just an implementation detail. In particular, display scan-out has timing requirements that ordinary CPU and GPU requests do not. Giving display requests priority protects the video path, while round-robin arbitration among the other clients provides a straightforward fairness policy.
+
+This is a practical starting point for the current design. It also gives me a way to observe how CPU and GPU workloads interact when they share memory, which will matter as the graphics workload becomes more demanding.
+
+### Current integration and verification status
+
+The integrated top-level is `27_CPU_GPU/cpu_gpu_top.sv`. It instantiates the CPU, reduced 2D GPU, shared SDRAM controller and arbiter, framebuffer line buffer, video output pipeline, and UART program loader.
+
+The current system has passed the FPGA synthesis, place-and-route, bitstream packaging, and programming flow, and the bitstream was loaded onto the Tang Nano 20K. Three simulations pass: the CPU and GPU path, the UART loader end to end, and a small application executing on the real CPU from SDRAM. There is no SDC file and the build passes no frequency target, so nextpnr's reported maximum frequencies are unconstrained estimates against a 12 MHz default; they are not timing closure at 63 MHz, 25.2 MHz, or 126 MHz.
+
+However, programming the FPGA does not establish that the complete system works correctly on the physical board. The UART loading process, SDRAM operation under real hardware conditions, CPU execution of a loaded application, and physical video output still require hardware testing. I also have not yet revalidated the earlier CPU-based Flappy Bird application after integrating the GPU.
+
+The current implementation should therefore be understood as an integrated CPU–GPU hardware design with successful build and programming results, rather than a fully validated gaming system.
 
 ## FPGA and firmware flow
 
-The FPGA top-level receives the board's 27 MHz clock. The existing CPU/SDRAM PLL generates the main system clock and a phase-shifted SDRAM clock; the CPU and SDRAM use those clocks independently of video. The top-level generates a startup reset, instantiates the CPU and UART transmitter, and drives an active-low LED as a sticky debug indicator when the CPU result monitor observes the value 12.
+The integrated system is built and programmed from the repository root:
 
-The `run.sh` script generates startup assembly and a linker script, compiles and links `software/main.c`, converts the program to the word-oriented `program.hex` memory image, calls `build.sh`, flashes the FPGA, and opens the serial terminal. The C compiler and assembler are prebuilt public tools; this project does not implement either tool. `build.sh` runs synthesis, place-and-route, bitstream packaging, and programming.
+```bash
+bash 27_CPU_GPU/CPU_GPU_build.sh
+openFPGALoader -b tangnano20k 27_CPU_GPU/build/cpu_gpu.fs
+```
+
+`CPU_GPU_build.sh` synthesizes `cpu_gpu_top` with Yosys and the Slang frontend, applies the vendored netlist fix, runs `nextpnr-himbaechel` with `27_CPU_GPU/constraints/cpu_gpu_top.cst`, and packs `27_CPU_GPU/build/cpu_gpu.fs` with `gowin_pack`. It does not program the board and does not embed an application: the 4 KiB BRAM is initialised with a single jump instruction (`software/boot_stub.hex`), so one bitstream can run different programs.
+
+Applications are linked at `0x0008_0000` and transferred at run time over the board's USB serial port:
+
+```bash
+python3 27_CPU_GPU/tools/send_program.py app.hex -p /dev/cu.usbserial-XXXX
+```
+
+The hardware loader writes the image into SDRAM, verifies its checksum, replies `K`, and only then releases the CPU from reset. `27_CPU_GPU/software/uart_hello/` is a minimal working image, and [GPU_extension.md](GPU_extension.md) section 11 documents the wire format and reply codes. The C compiler and assembler are prebuilt public tools; this project does not implement either.
+
+The earlier CPU-only flow is unchanged and still in the repository: `run.sh` compiles a C source (default `software/flappy_bird.c`, overridable with `SRC=`), writes a 4 KiB `program.hex`, calls `build.sh` to synthesize `cpu_fpga_top`, program the board, and then opens a serial terminal. That flow targets the earlier 720×480 test-pattern system, not the integrated design.
 
 ## Design rationale
 
@@ -153,7 +254,7 @@ The low-level SDRAM controller was already available for the Tang Nano 20K with 
 
 ### Why start with 480p video and RGB bars?
 
-I chose 480-line video as the first target because I thought **“I thought flappy bird with 480 be kinda sick.”** The three vertical RGB bars are intentionally simple: the first goal was to prove that all three TMDS color channels are being driven before attempting CPU-generated graphics or a framebuffer. The bars are a bring-up pattern, not a graphics architecture.
+I chose 480-line video as the first target because I thought **“I thought flappy bird with 480 be kinda sick.”** The three vertical RGB bars were intentionally simple: the first goal was to prove that all three TMDS color channels were being driven before attempting CPU-generated graphics or a framebuffer. The bars were a bring-up pattern, not a graphics architecture, and the integrated system has since replaced that path with GPU framebuffer scan-out in 640×480 timing.
 
 ### Toolchain and external resources
 

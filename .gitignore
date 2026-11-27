@@ -18,3 +18,10 @@ cpu.fs
 synth.log
 obj_dir/
 .DS_Store
+
+# CPU-GPU integration build outputs
+/27_CPU_GPU/build/
+
+# macOS metadata
+.DS_Store
+**/.DS_Store

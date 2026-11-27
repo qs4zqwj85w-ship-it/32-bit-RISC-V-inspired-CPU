@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Earlier CPU-only firmware flow: compile a C program into a 4 KiB program.hex,
+# build/flash 19_CPU/cpu_fpga_top.sv through build.sh, then open the serial
+# monitor. The integrated CPU-GPU system instead builds with
+# 27_CPU_GPU/CPU_GPU_build.sh and loads applications over UART with
+# 27_CPU_GPU/tools/send_program.py; see GPU_extension.md.
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 

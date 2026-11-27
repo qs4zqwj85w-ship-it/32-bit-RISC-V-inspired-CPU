@@ -1,26 +1,30 @@
-# HDMI / DVI-compatible video subsystem
+# HDMI / DVI-compatible video subsystem (earlier standalone design)
 
-The 24_HDMI/ directory implements a standalone 720×480 active-pixel test video pipeline for the Tang Nano 20K. It is integrated into 19_CPU/cpu_fpga_top.sv, but it is not yet connected to CPU memory or a framebuffer.
+> **Scope:** this directory contains the earlier 720×480 test-pattern pipeline built for the CPU-only board design. It is **not** instantiated by the current integrated top level, `27_CPU_GPU/cpu_gpu_top.sv`. The integrated system uses the GPU's own display path instead: `fb_line` scan-out plus `vdp_video` at 640×480 timing, 320×240 bitmap content, a 25.2 MHz pixel clock, and a 126 MHz serialiser clock. See [architecture.md](../architecture.md) and [GPU_extension.md](../GPU_extension.md).
+>
+> These files are kept because they are still used by `19_CPU/cpu_fpga_top.sv` and the root `build.sh`, and because they record the first video bring-up.
 
-## Current output
+## Output
 
 - 720×480 active pixels; horizontal total 858 and vertical total 525.
 - 27 MHz pixel clock, approximately 59.94 Hz frame rate.
 - Three vertical RGB bars: red, green, and blue. This simple pattern was chosen to prove all three color channels are being driven.
 - DVI-compatible TMDS video over the board's HDMI-shaped connector. No audio or HDMI InfoFrames are generated.
 
-480-line video was chosen as a first target because, as I put it, **“I thought flappy bird with 480 be kinda sick.”**
+480-line video was chosen as a first target because, as I put it, **“I thought flappy bird with 480 be kinda sick.”** It was a practical starting resolution, not a final display target.
 
 ## Pipeline
 
-1. video_timing.sv generates pixel coordinates, sync, and active-video timing.
-2. video_pattern.sv generates the RGB bars and outputs black during blanking. // This is no longer true as we moved on to connecting CPU output onto the SDRAM and now image pixels are stored in certain registers in the SDRAM and the HDMI output reads them
-3. video_core.sv combines timing and pattern generation.
-4. Three tmds_encoder.sv instances encode red, green, and blue into 10-bit TMDS symbols. The blue encoder also carries HSync/VSync control symbols during blanking.
-5. gowin_hdmi_pll.sv generates a nominal 135 MHz clock (5× 27 MHz) for the three Gowin OSER10 serializers in serializer.sv.
-6. differential_output.sv drives the serialized data and pixel clock through Gowin TLVDS_OBUF primitives.
+1. `video_timing.sv` generates pixel coordinates, sync, and active-video timing.
+2. `video_pattern.sv` generates the RGB bars and outputs black during blanking.
+3. `video_core.sv` combines timing and pattern generation.
+4. Three `tmds_encoder.sv` instances encode red, green, and blue into 10-bit TMDS symbols. The blue encoder also carries HSync/VSync control symbols during blanking.
+5. `gowin_hdmi_pll.sv` generates a nominal 135 MHz clock (5× 27 MHz) for the three Gowin OSER10 serialisers in `serializer.sv`.
+6. `differential_output.sv` drives the serialised data and pixel clock through Gowin TLVDS_OBUF primitives.
 
-The board's 27 MHz clock drives pixel timing and TMDS encoding directly. HDMI uses its own PLL; the existing CPU/SDRAM PLL was left unchanged.
+The board's 27 MHz clock drives pixel timing and TMDS encoding directly. This design uses its own HDMI PLL and leaves the CPU/SDRAM PLL untouched.
+
+This directory also contains `video_pattern_teddy.sv`, an alternative character pattern, and `tmds_video_core.sv`, a wrapper used by the video testbenches. Neither is part of the integrated design.
 
 ## Tang Nano 20K pin mapping
 
@@ -35,9 +39,11 @@ The constraints use the DVI/TMDS differential pairs shown in Sipeed's [Tang Nano
 
 ## Build and verification status
 
-**Successfully built and programmed; physical output not tested.** The latest SKIP_FLASH=1 ./build.sh run completed synthesis, place-and-route, and bitstream packing. A subsequent normal ./build.sh run programmed cpu.fs using openFPGALoader; the log reported a 6 MHz JTAG link, SRAM loading at 100%, and DONE / “Build and programming complete.”
+**This design was successfully built and programmed; physical output was never tested.** A `SKIP_FLASH=1 ./build.sh` run completed synthesis, place-and-route, and bitstream packing for the CPU-only top level, and a normal `./build.sh` run programmed `cpu.fs` with openFPGALoader (6 MHz JTAG link, SRAM loading at 100%, DONE).
 
-A monitor was not available, so no claim is made that a display has locked to the signal or that the expected bars are visible. Serializer bit order/phase, PLL behavior under hardware, differential output behavior, and monitor compatibility still require physical testing. Build/program success alone does not verify those properties.
+A monitor was not available, so no claim is made that a display ever locked to the signal or that the expected bars were visible. Serialiser bit order and phase, PLL behaviour in hardware, differential output behaviour, and monitor compatibility all remained unverified. Build and programming success alone do not establish any of those properties.
+
+The testbenches in this directory (`tb_video_timing.sv`, `tb_video_pattern.sv`, `tb_tmds_encoder.sv`, `tb_video_core.sv`, `tb_tmds_video_core.sv`, `tb_gowin_hdmi_pll.sv`) run with `run_sim.sh`.
 
 ## Source references
 

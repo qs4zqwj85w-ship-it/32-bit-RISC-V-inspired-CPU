@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Earlier CPU-only build, top level 19_CPU/cpu_fpga_top.sv: CPU at 27 MHz,
+# sdram_service/sdram.v, 24_HDMI 720x480 test-pattern video, 25_framebuffer.
+# It also programs the board. The integrated CPU-GPU system is built by
+# 27_CPU_GPU/CPU_GPU_build.sh instead; see GPU_extension.md.
+
 # OSS CAD Suite's environment script may reference unset variables.
 set +u
 source "$HOME/tools/oss-cad-suite/environment"

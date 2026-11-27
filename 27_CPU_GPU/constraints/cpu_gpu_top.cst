@@ -1,0 +1,183 @@
+// ============================================================================
+//  cpu_gpu_top.cst -- pin constraints for the NEW integrated top level
+// ----------------------------------------------------------------------------
+//  This file is new. It does not replace or modify cpu_fpga_top.cst or
+//  tang-tiny-gpu-main/constraints/tangnano20k.cst; it only copies the pin
+//  numbers those two files already use for the same physical board features,
+//  so the integrated design drives exactly the same pins as the GPU board
+//  configuration.
+//
+//  Board: Tang Nano 20K, GW2AR-LV18QN88C8/I7
+//
+//  Port names below must match 27_CPU_GPU/cpu_gpu_top.sv exactly.
+//  The SDRAM is in-package: it is placed with internal I/O locations (bank /
+//  site names), not with package pin numbers.
+// ============================================================================
+
+// ---- 27 MHz oscillator ------------------------------------------------------
+IO_LOC  "clk" 4;
+IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+CLOCK_LOC "clk" BUFG;
+
+// ---- buttons ---------------------------------------------------------------
+// S1 is the system reset (active high, the board pulls it down).
+IO_LOC  "btn_s1" 88;
+IO_PORT "btn_s1" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+
+// The user button is the CPU's GPIO input (active low, board pulls it up).
+IO_LOC  "button_n" 72;
+IO_PORT "button_n" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---- UART ------------------------------------------------------------------
+IO_LOC  "uart_tx" 69;
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "uart_rx" 70;
+IO_PORT "uart_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---- LEDs (active low) -----------------------------------------------------
+IO_LOC  "led[0]" 15;
+IO_LOC  "led[1]" 16;
+IO_LOC  "led[2]" 17;
+IO_LOC  "led[3]" 18;
+IO_LOC  "led[4]" 19;
+IO_LOC  "led[5]" 20;
+IO_PORT "led[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_PORT "led[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_PORT "led[2]" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_PORT "led[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_PORT "led[4]" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_PORT "led[5]" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+
+// ---- HDMI / DVI (GPU owns the display pipeline) ----------------------------
+// Differential pairs are constrained pin by pin as LVDS25, which is what both
+// existing board constraint files do.
+IO_LOC  "tmds_clk_p" 33;
+IO_PORT "tmds_clk_p" IO_TYPE=LVDS25 PULL_MODE=NONE;
+IO_LOC  "tmds_clk_n" 34;
+IO_PORT "tmds_clk_n" IO_TYPE=LVDS25 PULL_MODE=NONE;
+IO_LOC  "tmds_d_p[0]" 35;
+IO_PORT "tmds_d_p[0]" IO_TYPE=LVDS25 PULL_MODE=NONE;
+IO_LOC  "tmds_d_n[0]" 36;
+IO_PORT "tmds_d_n[0]" IO_TYPE=LVDS25 PULL_MODE=NONE;
+IO_LOC  "tmds_d_p[1]" 37;
+IO_PORT "tmds_d_p[1]" IO_TYPE=LVDS25 PULL_MODE=NONE;
+IO_LOC  "tmds_d_n[1]" 38;
+IO_PORT "tmds_d_n[1]" IO_TYPE=LVDS25 PULL_MODE=NONE;
+IO_LOC  "tmds_d_p[2]" 39;
+IO_PORT "tmds_d_p[2]" IO_TYPE=LVDS25 PULL_MODE=NONE;
+IO_LOC  "tmds_d_n[2]" 40;
+IO_PORT "tmds_d_n[2]" IO_TYPE=LVDS25 PULL_MODE=NONE;
+
+// ---- in-package SDRAM (64 Mbit x32) ---------------------------------------
+// Same internal I/O locations as tang-tiny-gpu-main/constraints/tangnano20k.cst
+// and 23_SDRAM/sdram_test.cst.  Banks 2 and 7 are 3.3 V.
+IO_LOC  "O_sdram_clk" IOR11B;
+IO_LOC  "O_sdram_cke" IOL13A;
+IO_LOC  "O_sdram_cs_n" IOL14B;
+IO_LOC  "O_sdram_cas_n" IOL14A;
+IO_LOC  "O_sdram_ras_n" IOL13B;
+IO_LOC  "O_sdram_wen_n" IOL12B;
+IO_LOC  "O_sdram_dqm[0]" IOL12A;
+IO_LOC  "O_sdram_dqm[1]" IOR11A;
+IO_LOC  "O_sdram_dqm[2]" IOL18A;
+IO_LOC  "O_sdram_dqm[3]" IOR15B;
+IO_LOC  "O_sdram_addr[0]" IOR14A;
+IO_LOC  "O_sdram_addr[1]" IOR13B;
+IO_LOC  "O_sdram_addr[2]" IOR14B;
+IO_LOC  "O_sdram_addr[3]" IOR15A;
+IO_LOC  "O_sdram_addr[4]" IOL16B;
+IO_LOC  "O_sdram_addr[5]" IOL17B;
+IO_LOC  "O_sdram_addr[6]" IOL16A;
+IO_LOC  "O_sdram_addr[7]" IOL17A;
+IO_LOC  "O_sdram_addr[8]" IOL15B;
+IO_LOC  "O_sdram_addr[9]" IOL15A;
+IO_LOC  "O_sdram_addr[10]" IOR12B;
+IO_LOC  "O_sdram_ba[0]" IOR13A;
+IO_LOC  "O_sdram_ba[1]" IOR12A;
+IO_LOC  "IO_sdram_dq[0]" IOL3A;
+IO_LOC  "IO_sdram_dq[1]" IOL3B;
+IO_LOC  "IO_sdram_dq[2]" IOL8A;
+IO_LOC  "IO_sdram_dq[3]" IOL8B;
+IO_LOC  "IO_sdram_dq[4]" IOL9A;
+IO_LOC  "IO_sdram_dq[5]" IOL9B;
+IO_LOC  "IO_sdram_dq[6]" IOL11A;
+IO_LOC  "IO_sdram_dq[7]" IOL11B;
+IO_LOC  "IO_sdram_dq[8]" IOR9B;
+IO_LOC  "IO_sdram_dq[9]" IOR9A;
+IO_LOC  "IO_sdram_dq[10]" IOR5B;
+IO_LOC  "IO_sdram_dq[11]" IOR6A;
+IO_LOC  "IO_sdram_dq[12]" IOR5A;
+IO_LOC  "IO_sdram_dq[13]" IOR4B;
+IO_LOC  "IO_sdram_dq[14]" IOR3B;
+IO_LOC  "IO_sdram_dq[15]" IOR3A;
+IO_LOC  "IO_sdram_dq[16]" IOL39B;
+IO_LOC  "IO_sdram_dq[17]" IOL39A;
+IO_LOC  "IO_sdram_dq[18]" IOL35B;
+IO_LOC  "IO_sdram_dq[19]" IOL35A;
+IO_LOC  "IO_sdram_dq[20]" IOL30B;
+IO_LOC  "IO_sdram_dq[21]" IOL30A;
+IO_LOC  "IO_sdram_dq[22]" IOL20A;
+IO_LOC  "IO_sdram_dq[23]" IOL18B;
+IO_LOC  "IO_sdram_dq[24]" IOR17A;
+IO_LOC  "IO_sdram_dq[25]" IOR16A;
+IO_LOC  "IO_sdram_dq[26]" IOR16B;
+IO_LOC  "IO_sdram_dq[27]" IOR17B;
+IO_LOC  "IO_sdram_dq[28]" IOR18A;
+IO_LOC  "IO_sdram_dq[29]" IOR18B;
+IO_LOC  "IO_sdram_dq[30]" IOR44A;
+IO_LOC  "IO_sdram_dq[31]" IOR44B;
+IO_PORT "O_sdram_clk" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_cke" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_cs_n" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_cas_n" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_ras_n" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_wen_n" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_dqm[0]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_dqm[1]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_dqm[2]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_dqm[3]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[0]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[1]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[2]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[3]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[4]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[5]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[6]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[7]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[8]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[9]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_addr[10]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_ba[0]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "O_sdram_ba[1]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[0]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[1]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[2]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[3]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[4]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[5]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[6]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[7]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[8]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[9]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[10]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[11]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[12]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[13]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[14]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[15]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[16]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[17]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[18]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[19]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[20]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[21]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[22]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[23]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[24]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[25]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[26]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[27]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[28]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[29]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[30]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;
+IO_PORT "IO_sdram_dq[31]" IO_TYPE=LVCMOS33 BANK_VCCIO=3.3;

@@ -1,3 +1,14 @@
+// ============================================================================
+//  cpu_fpga_top -- EARLIER CPU-only Tang Nano 20K top level
+// ----------------------------------------------------------------------------
+//  This is the CPU-only system: CPU + 4 KiB BRAM + sdram_service/sdram.v +
+//  24_HDMI 720x480 test-pattern video + 25_framebuffer, with the CPU at 27 MHz.
+//  It is built by the root build.sh and programmed by run.sh.
+//
+//  It is NOT the current integrated system. The CPU + reduced 2D GPU design is
+//  27_CPU_GPU/cpu_gpu_top.sv, built by 27_CPU_GPU/CPU_GPU_build.sh; see
+//  GPU_extension.md. This file is unchanged and is kept for the earlier flow.
+// ============================================================================
 
 module cpu_fpga_top (
     input  logic clk_27m,
