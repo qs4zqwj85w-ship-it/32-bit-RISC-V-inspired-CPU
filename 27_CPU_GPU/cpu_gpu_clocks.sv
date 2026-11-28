@@ -102,7 +102,7 @@ module cpu_gpu_clocks (
         .IDSEL    (6'b0),
         .ODSEL    (6'b0),
         .PSDA     (4'b0),
-        .DUTYDA   (4'b0),
+        .DUTYDA   (4'd0),
         .FDLY     (4'b0)
     );
 
