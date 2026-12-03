@@ -10,7 +10,7 @@ The GPU is an integrated 2D graphics accelerator that the CPU drives through a m
 
 **The integrated design builds and programs.** Synthesis, place-and-route, bitstream packaging, and configuration of the Tang Nano 20K have completed successfully, and the integration, loader, and application simulations pass.
 
-Physical validation is still in progress: UART loading, real SDRAM operation, CPU execution of a loaded image, and HDMI/DVI output have not been observed on the board. The build has no timing constraints and does not establish closure at 63 MHz, 25.2 MHz, or 126 MHz. Instruction verification is also ongoing, and this is not a claim of complete RISC-V compliance.
+The integrated SDRAM diagnostic has now passed on the board at a 27 MHz system clock, including both single-word and four-word read modes. The previous 63 MHz configuration returned all ones. The production 27 MHz bitstream builds, but has not yet been programmed after that change; UART application loading/boot and HDMI/DVI output remain unverified. The build has no timing constraints and does not establish closure at 27 MHz, 25.2 MHz, or 126 MHz. Instruction verification is also ongoing, and this is not a claim of complete RISC-V compliance.
 
 ## Highlights
 
@@ -105,7 +105,7 @@ The earlier CPU-only system ran Flappy Bird on its 720×480 video path; the inte
 | FPGA board | Sipeed Tang Nano 20K |
 | FPGA device | Gowin GW2A-18C / GW2AR-LV18QN88C8/I7 |
 | Input clock | 27 MHz |
-| System clock | 63 MHz |
+| System clock | 27 MHz |
 | Pixel clock | 25.2 MHz |
 | Serialiser clock | 126 MHz |
 | UART | 115200 baud, 8N1 |

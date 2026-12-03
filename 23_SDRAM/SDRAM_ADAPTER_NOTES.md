@@ -42,6 +42,6 @@ The adapter is instantiated by CPU in 19_CPU/CPU.sv, so it is part of both the C
 
 In the earlier CPU-only build, `19_CPU/cpu_fpga_top.sv` connects it to `sdram.v` through `sdram_service.sv`, and the root `build.sh` includes the adapter, upstream controller, and its PLL source.
 
-In the integrated build (`27_CPU_GPU/cpu_gpu_top.sv`), the adapter's output feeds `27_CPU_GPU/cpu_mem_adapter.sv`, then `27_CPU_GPU/sdram_arb_rr.sv`, then the GPU's `sdram_ctrl` at 63 MHz. `sdram.v`, `sdram_service.sv`, and `gowin_rpll.v` are not instantiated there.
+In the integrated build (`27_CPU_GPU/cpu_gpu_top.sv`), the adapter's output feeds `27_CPU_GPU/cpu_mem_adapter.sv`, then `27_CPU_GPU/sdram_arb_rr.sv`, then the GPU's `sdram_ctrl` at 27 MHz. `sdram.v`, `sdram_service.sv`, and `gowin_rpll.v` are not instantiated there.
 
 The standalone controller and adapter test tops/build scripts remain available for isolated sanity checks. They are not run automatically by either build. See the [directory README](README.md) for overall integration and source attribution.

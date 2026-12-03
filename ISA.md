@@ -45,7 +45,7 @@ The CPU reaches the GPU through a 4 KiB register window starting at `0x0080_0000
 - `CMD_FLUSH` discards pending command words.
 - `SYS_STATUS` reports SDRAM initialisation, PLL lock, FIFO room, UART state, loader release/fault, and display line underflow.
 
-A command consists of a header word followed by the argument words that command expects. The header carries the opcode, flags, and colour fields; the GPU's command-execution state machine consumes the arguments in order. `27_CPU_GPU/software/gpu.h` encodes the commands for C programs, and `27_CPU_GPU/software/gpu_demo.c` shows the sequence for an upload-and-draw example.
+A command consists of a header word followed by the argument words that command expects. The header carries the opcode, flags, and colour fields; the GPU's command-execution state machine consumes the arguments in order. `27_CPU_GPU/software/gpu.h` encodes the commands for C programs, and `27_CPU_GPU/software/gpu_demo/gpu_demo.c` is a worked example: a smoke test followed by a continuous animation, built into a loader image by the script beside it.
 
 ### 2D command capabilities
 

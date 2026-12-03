@@ -10,16 +10,17 @@ integrated design actually builds is vendored — nine RTL files plus
 `scripts/fix_netlist.py` (section 6.2). The rest of the upstream project is
 neither present nor required.
 
-Everything under `27_CPU_GPU/` is new integration code. No CPU or GPU RTL,
-constraint file or root `build.sh` is modified — see section 11.2. This file is
-the authoritative reference for the integrated system's exact details.
+`27_CPU_GPU/` contains project-owned integration code. The 27 MHz clock and
+SDRAM timing configuration are in this tree; no CPU RTL, vendor controller,
+constraint file or root `build.sh` was modified. This file documents the
+integrated system's current configuration and verification status.
 
 Bare relative paths below (`CPU_GPU_build.sh`, `sim/…`, `software/…`, `tools/…`,
 `constraints/…`, `build/…`) refer to files under `27_CPU_GPU/`. Vendored files
 are always written as `third_party/tang-tiny-gpu/…`.
 
 ```
-                        ┌─────────────────────── clk_sys 63.0 MHz ────────────────────────┐
+                        ┌─────────────────────── clk_sys 27.0 MHz ────────────────────────┐
   27 MHz ─► rPLL ──────►│ CPU (19_CPU/CPU.sv, unchanged)                                   │
             (GPU's two                          │   ├─ 4 KiB BRAM  (0x0000_0000, `jal 0x80000` stub)                │
                         │   │   115200 UART ─► uart_rx ─► program_loader ─► SDRAM client "d" │
@@ -36,7 +37,7 @@ are always written as `third_party/tang-tiny-gpu/…`.
                         │                                       sdram_arb_rr              │
                         │                          (a display > b GPU / c CPU / d loader)  │
                         │                                              │                │
-                        │                                       sdram_ctrl (63 MHz)       │
+                        │                                       sdram_ctrl (27 MHz)       │
                         └──────────────────────────────────────────────┼────────────────┘
                                                                        ▼
                                                         in-package SDRAM (8 MB)
@@ -68,8 +69,9 @@ functional validation.
 | Instruction fetch + data access from SDRAM | **Simulated**: two programs linked at `0x0008_0000` (8.2, 8.4) |
 | GPU command execution from CPU commands | **Simulated**: `CLEAR` reached the framebuffer (8.2) |
 | Resource fit | **Measured** in P&R: 49 % LUT4, 19 % BSRAM (8.5, section 10) |
-| Timing closure at 63 MHz / 126 MHz | **Not established** — no SDC exists; P&R reports estimates against a 12 MHz default target (8.5) |
-| Physical UART loading, real SDRAM, CPU execution from a loaded image, HDMI output | **Not verified on hardware** (8.6) |
+| Timing closure at 27 MHz / 126 MHz | **Not established** — no SDC exists; P&R reports estimates against a 12 MHz default target (8.5) |
+| SDRAM read/write diagnostics | **Passed on hardware at 27 MHz** with `BUF_WORDS=1` and `4`; failed at 63 MHz (8.6) |
+| Physical UART loading, CPU execution from a loaded image, HDMI output | **Not verified on hardware** (8.6) |
 
 The simulation is in `27_CPU_GPU/sim/` (section 8). Bitstream: `27_CPU_GPU/build/cpu_gpu.fs`.
 
@@ -152,8 +154,8 @@ Command words are the GPU's own format — `[31:24]` opcode, `[23:16]` flags /
 upload count low byte, `[19:16]` flags, `[15:0]` colour — followed by the
 opcode's arguments. `software/gpu.h` encodes them (`OP_CLEAR`, `OP_FILL_RECT`,
 `OP_SWAP`, `OP_UPLOAD`, `OP_POINT`, `OP_DRAW_LINE`, `OP_CLIP`, `OP_BLIT`,
-`OP_REG_WRITE`, `OP_WAIT_LINE`, `OP_WAIT_VBLANK`), with `software/gpu_demo.c`
-as an example. Commands that only exist in the 3D configuration
+`OP_REG_WRITE`, `OP_WAIT_LINE`, `OP_WAIT_VBLANK`), with
+`software/gpu_demo/gpu_demo.c` as a worked example (the two-stage demo image). Commands that only exist in the 3D configuration
 (`OP_TRI`, `OP_CLEAR_Z`, `OP_SET_TEX`, `OP_CLUT_WRITE`, `OP_BEGIN/END_SCENE`)
 are rejected by `gpu.sv` with `error` when `GPU3D = 0`.
 
@@ -167,57 +169,50 @@ host used to see.
 
 ## 4. Clocks, resets, PLLs
 
-`cpu_gpu_clocks.sv` replaces the CPU's `23_SDRAM/gowin_rpll.v` +
-`24_HDMI/gowin_hdmi_pll.sv` pair and the GPU's `top_core.sv` PLL block with the
-**GPU's two `rPLL`s only** (the device has exactly 2):
+`cpu_gpu_clocks.sv` uses the 27 MHz board oscillator directly for the system
+domain and one `rPLL` for video clocks:
 
 | Clock | Frequency | Source | Loads |
 |---|---|---|---|
-| `clk_sys` | 63.0 MHz | `rPLL` #1 CLKOUT + `CLKDIV`/5 of the 315 MHz VCO | CPU, UART TX/RX, GPU command engine, register window, arbiter, `sdram_ctrl`, `fb_line` system side |
-| `clk_pix` | 25.2 MHz | `rPLL` #1 CLKOUTD (÷5 of 126) | `vdp_video` timing, `dvi_tx` pixel side |
-| `clk_ser` | 126.0 MHz | `rPLL` #1 CLKOUT (×2 of 63) | TMDS serialisers in `dvi_tx` |
-| `clk_sdram` | 63.0 MHz, phase-shifted | `rPLL` #2 (`PSDA = 0`) | `ODDR` → `O_sdram_clk` only |
-| `clk` (board) | 27 MHz | pin 4 | PLL reference |
+| `clk_sys` | 27.0 MHz | board oscillator pin 4, direct | CPU, UART TX/RX, GPU command engine, register window, arbiter, `sdram_ctrl`, `fb_line` system side |
+| `clk_pix` | 25.2 MHz | `clk_ser` divided by 5 | `vdp_video` timing, `dvi_tx` pixel side |
+| `clk_ser` | 126.0 MHz | serialiser `rPLL` | TMDS serialisers in `dvi_tx` |
+| `clk_sdram` | 27.0 MHz | same board oscillator as `clk_sys` | `ODDR` generates inverse phase on `O_sdram_clk` |
 
 Details:
 
-* This is the **same clock structure `top_core.sv` uses**, which is the
-  configuration the GPU project validated on hardware: 63 MHz system clock,
-  25.2 MHz pixel clock, 126 MHz serialiser, and a phase-shifted 63 MHz output
-  driven through `ODDR` (`D0 = 0` on the rising edge, `D1 = 1` on the falling
-  edge) to produce the 180° SDRAM clock the controller expects.
-* The CPU therefore runs at **63 MHz instead of 27 MHz**. Every CPU module is
-  a plain synchronous design with no clock-frequency assumptions **except**
-  two, which the new top level parameterises instead of editing:
-  `uart_transmitter` gets `CLK_HZ(63_000_000)` and `button_input` gets
-  `DEBOUNCE_CYCLES(630_000)` (≈10 ms, the same as 270,000 cycles at 27 MHz).
-  `machine_csrs`/`m_division` are frequency-independent.
+* The 63 MHz integrated configuration returned `0xFFFFFFFF` in both a direct
+  single-word controller diagnostic and the CPU diagnostic. At 27 MHz, the
+  direct controller test and integrated CPU diagnostic passed, including
+  four-word bursts. The upstream controller source and `rd_sample = 5` were
+  left unchanged.
+* The CPU now runs at 27 MHz. UART TX/RX divisors and the button debounce count
+  are configured for that frequency; the production loader's timeout is set
+  to 5,400,000 cycles (200 ms at 27 MHz).
 * **No CDC is needed in the datapath.** The CPU, GPU, arbiter and SDRAM
   controller are all in `clk_sys`. The only crossings are inside `fb_line`
   (`clk_pix` line request → `clk_sys` composer → `clk_pix` line buffer read),
   which is the GPU's own, unmodified, already-working toggle/gray-code
   synchroniser, and inside `dvi_tx` (`clk_pix` → `clk_ser`, also unchanged).
 * Reset: `rst_sys` / `rst_pix` are active-high, asserted asynchronously and
-  released synchronously by `cpu_gpu_clocks.sv`, which also holds them until
-  both PLLs are locked. `btn_s1` (pin 88, board pull-down) adds a manual
-  reset. Nothing in the CPU or GPU expects an active-low reset.
-* P&R places exactly **2 of 2 `rPLL`s, 1 `BUFG` and 1 `CLKDIV`** (section 10),
-  which is the intended clock resource use.
+  released synchronously. The pixel domain waits for its PLL lock; the system
+  clock is the board oscillator. `btn_s1` (pin 88, board pull-down) adds a
+  manual reset.
+* P&R places **1 of 2 `rPLL`s, 1 `BUFG` and 1 `CLKDIV`** (section 10).
 
 ### SDRAM controller and its timing assumptions
 
 There is **one** physical controller
 (`third_party/tang-tiny-gpu/rtl/vdp/sdram_ctrl.sv`, instantiated with
-`CLK_HZ(63_000_000)`). The CPU's own `23_SDRAM/sdram.v` (Verilog, another
+`CLK_HZ(27_000_000)`). The CPU's own `23_SDRAM/sdram.v` (Verilog, another
 phase/PLL scheme) and `23_SDRAM/sdram_service.sv` (the CPU-only top's arbiter)
 are **not** instantiated.
 
 The controller's own header states its assumptions, and the integrated design
 respects all of them:
 
-* clock 63 MHz, `rd_sample = 5` — the only sampling point the GPU project
-  found correct on this board at 63 MHz. It is hard-wired (`mem_test`, which
-  normally owns that register, is not part of the reduced configuration).
+* clock 27 MHz, `rd_sample = 5`. This setting passed the integrated 27 MHz
+  hardware diagnostics; the controller source is unchanged.
 * `len` 1…256 words, and **a burst may not cross a 256-word row boundary**
   (`addr[7:0] + len ≤ 256`). `cpu_mem_adapter` honours this by using an
   aligned `BUF_WORDS`-word line (`BUF_WORDS ≤ 8`), and `fb_line`/`gpu.sv`
@@ -306,7 +301,7 @@ repository top-level directory is given.
 | `CPU_GPU_build.sh` | synthesis → netlist fix → P&R → bitstream, into `build/` |
 | `constraints/cpu_gpu_top.cst` | pin constraints for this top (copied pin numbers, no PLL settings) |
 | `tools/send_program.py` | host-side sender: parses `$readmemh`, builds the frame, waits for 'K'/'E' |
-| `software/gpu.h`, `software/gpu_demo.c` | C driver and example for the register window |
+| `software/gpu.h`; `software/gpu_demo/{gpu_demo.c,start.S,link.ld,build.sh,gpu_demo.hex}` | C driver and the two-stage demo application (loader image) |
 | `software/uart_hello/{app.S,link.ld,build.sh,uart_hello.hex,README.md}` | minimal loader/CPU validation app and its image (section 8.4) |
 | `sim/tb_cpu_gpu_path.sv`, `sim/run_sim.sh`, `sim/prog/*` | CPU + GPU integration testbench, runner and C test program |
 | `sim/tb_program_loader.sv`, `sim/run_loader_sim.sh` | loader testbench + runner (section 8.3) |

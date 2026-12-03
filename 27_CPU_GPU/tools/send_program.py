@@ -21,6 +21,10 @@ Examples
     # real transfer (115200 8N1, no flow control)
     python3 27_CPU_GPU/tools/send_program.py my_app.hex -p /dev/cu.usbserial-XXXX
 
+    # keep the port open after 'K' and capture the application's own output
+    python3 27_CPU_GPU/tools/send_program.py my_app.hex -p /dev/cu.usbserial-XXXX \
+        --listen 3
+
 Requires pyserial for a real transfer (`python3 -m pip install pyserial`).
 Exit status: 0 on 'K', 1 on an 'E' reply, 2 on a host-side error.
 """
@@ -141,7 +145,36 @@ def describe(frame: bytes) -> None:
           f"({len(frame)} B at 115200 8N1, ~{len(frame) * 10 / DEFAULT_BAUD:.2f} s)")
 
 
-def send(port: str, baud: int, frame: bytes, ack_timeout: float) -> int:
+def listen_after_ack(ser, seconds: float) -> int:
+    """Read and print whatever the FPGA sends in the window after 'K'.
+
+    program_loader.sv raises app_ready in the same cycle it queues the 'K'
+    reply, so the CPU is released before that byte has finished shifting out
+    and an application's own output follows it almost immediately. That output
+    would be lost if the port were closed on 'K', so --listen keeps reading
+    here instead.
+    """
+    print(f"listening for {seconds:g} s after the ack ...")
+    deadline = time.time() + seconds
+    data = bytearray()
+    while time.time() < deadline:
+        chunk = ser.read(1)
+        if chunk:
+            data += chunk
+
+    if not data:
+        print("device: no application output in the listen window")
+        return 0
+
+    text = data.decode("ascii", "backslashreplace")
+    print(f"device: {len(data)} byte(s) after the ack")
+    print(f"  text: {text!r}")
+    print(f"  hex : {data.hex(' ')}")
+    return 0
+
+
+def send(port: str, baud: int, frame: bytes, ack_timeout: float,
+         listen_s: float = 0.0) -> int:
     try:
         import serial  # pyserial
     except ImportError:
@@ -178,6 +211,8 @@ def send(port: str, baud: int, frame: bytes, ack_timeout: float) -> int:
             code = reply[0]
             if code == ACK:
                 print("device: OK ('K') - image written and CPU released")
+                if listen_s > 0.0:
+                    return listen_after_ack(ser, listen_s)
                 return 0
             if code == NAK:
                 extra = ser.read(1)
@@ -212,6 +247,10 @@ def main(argv: list[str]) -> int:
                              "0x00080000)")
     parser.add_argument("--ack-timeout", type=float, default=30.0,
                         help="seconds to wait for the reply (default 30)")
+    parser.add_argument("--listen", type=float, default=0.0, metavar="SECONDS",
+                        help="keep the port open for SECONDS after the 'K' "
+                             "ack and print everything the application sends "
+                             "(default 0: close as soon as 'K' arrives)")
     parser.add_argument("--dry-run", action="store_true",
                         help="print the frame that would be sent and exit")
     args = parser.parse_args(argv)
@@ -228,7 +267,7 @@ def main(argv: list[str]) -> int:
             return 0
         if not args.port:
             parser.error("--port is required unless --dry-run is given")
-        return send(args.port, args.baud, frame, args.ack_timeout)
+        return send(args.port, args.baud, frame, args.ack_timeout, args.listen)
     except HostError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

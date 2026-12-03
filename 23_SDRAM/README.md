@@ -2,7 +2,7 @@
 
 This directory contains the standalone SDRAM bring-up tests and the CPU-integrated external-memory path.
 
-**Scope in the integrated system:** the CPU's internal `sdram_adapter.sv` is still used, but the current top level (`27_CPU_GPU/cpu_gpu_top.sv`) does not instantiate `sdram.v`, `sdram_service.sv`, or `gowin_rpll.v`. It uses the GPU's `sdram_ctrl` at 63 MHz behind `27_CPU_GPU/sdram_arb_rr.sv`, with `27_CPU_GPU/cpu_mem_adapter.sv` on the CPU side. The description below therefore applies directly to the earlier CPU-only top level (`19_CPU/cpu_fpga_top.sv`); the CPU-visible address decoding is unchanged in the integrated build, but the regions below `0x0008_0000` are reassigned to framebuffers and the GPU register window. See [GPU_extension.md](../GPU_extension.md) for the integrated memory map.
+**Scope in the integrated system:** the CPU's internal `sdram_adapter.sv` is still used, but the current top level (`27_CPU_GPU/cpu_gpu_top.sv`) does not instantiate `sdram.v`, `sdram_service.sv`, or `gowin_rpll.v`. It uses the GPU's `sdram_ctrl` at 27 MHz behind `27_CPU_GPU/sdram_arb_rr.sv`, with `27_CPU_GPU/cpu_mem_adapter.sv` on the CPU side. The description below therefore applies directly to the earlier CPU-only top level (`19_CPU/cpu_fpga_top.sv`); the CPU-visible address decoding is unchanged in the integrated build, but the regions below `0x0008_0000` are reassigned to framebuffers and the GPU register window. See [GPU_extension.md](../GPU_extension.md) for the integrated memory map.
 
 ## Controller provenance
 
@@ -21,7 +21,7 @@ The controller source describes the embedded SDRAM as a 64-Mbit, 32-bit-wide dev
 - A periodic refresh scheduler requests refresh at approximately 15 μs intervals at 27 MHz (the `sdram_service.sv` path). Refresh can be serviced between bytes of a multi-byte store.
 - The CPU FSM includes an SDRAM_WAIT state for external-memory transactions.
 
-The CPU/SDRAM clocking uses the existing system Gowin_rPLL: the main clock drives controller logic and the phase-shifted clock is connected to the SDRAM clock output. The PLL and CPU clock architecture were not changed for HDMI integration.
+The earlier CPU-only top uses its system Gowin_rPLL. The integrated top now runs the CPU, GPU, arbiter and SDRAM controller directly from the board's 27 MHz oscillator; an ODDR generates the inverted SDRAM clock. Hardware tests at 27 MHz pass, while the former integrated 63 MHz configuration failed readback.
 
 ## Standalone tests
 
@@ -30,7 +30,7 @@ The separate test tops and build scripts remain useful for isolating the control
 - sdram_test_top.sv and build_sdram_test.sh: original controller smoke test, writing and reading back eight bytes across two words.
 - sdram_adapter_test_top.sv and build_sdram_adapter_test.sh: adapter-level read/write checks.
 
-These tests are separate from both builds. They were created as sanity checks before and alongside CPU integration; they are not part of the root `build.sh` flow or of `27_CPU_GPU/CPU_GPU_build.sh`.
+These tests are separate from both builds. The standalone smoke bitstream was programmed on the board and passed (LED0 on, LED1 off). The integrated controller also passed the BRAM SDRAM diagnostic at 27 MHz with `BUF_WORDS=1` and `BUF_WORDS=4`; the same integrated diagnostic returned all ones at 63 MHz. These tests are not part of the root `build.sh` flow or of `27_CPU_GPU/CPU_GPU_build.sh`.
 
 ## Board reference
 

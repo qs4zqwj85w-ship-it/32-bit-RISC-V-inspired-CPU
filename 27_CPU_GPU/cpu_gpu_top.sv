@@ -12,7 +12,7 @@
 //    fb_line            .../rtl/gpu3d/fb_line.sv           (unchanged)
 //    vdp_video/video_timing/vdp_core, dvi_tx, tmds_encoder
 //                       .../rtl/vdp, .../rtl/gowin           (unchanged)
-//    sdram_ctrl         .../rtl/vdp/sdram_ctrl.sv          (unchanged, 63 MHz)
+//    sdram_ctrl         .../rtl/vdp/sdram_ctrl.sv          (unchanged, 27 MHz)
 //    cpu_gpu_clocks     27_CPU_GPU/cpu_gpu_clocks.sv        (new)
 //    sdram_arb_rr       27_CPU_GPU/sdram_arb_rr.sv          (new)
 //    cpu_mem_adapter    27_CPU_GPU/cpu_mem_adapter.sv       (new)
@@ -42,7 +42,7 @@
 //    loader for that power cycle, and S1 resets everything.
 //
 //  CLOCK / RESET
-//    clk_sys  63.0 MHz : CPU, GPU command + register logic, arbiter, SDRAM
+//    clk_sys  27.0 MHz : CPU, GPU command + register logic, arbiter, SDRAM
 //                        controller, UART, line composer (system side).
 //    clk_pix  25.2 MHz : video timing, TMDS encoder, line buffer read side.
 //    clk_ser 126.0 MHz : TMDS serialiser only.
@@ -187,7 +187,7 @@ module cpu_gpu_top #(
         .gpio_input      (button_pressed)
     );
 
-    // 20_UART/uart_tx.sv defaults to CLK_HZ = 27 MHz; on clk_sys it must be 63.
+    // The system domain runs directly from the 27 MHz board oscillator.
     // The transmitter is shared between the CPU and the program loader. The
     // loader only transmits its reply while the CPU is still in reset, so the
     // priority mux cannot lose CPU output; loader_tx_start already includes
@@ -200,7 +200,7 @@ module cpu_gpu_top #(
     assign uart_data  = loader_tx_pending ? loader_tx_data : cpu_uart_data;
 
     uart_transmitter #(
-        .CLK_HZ (63_000_000),
+        .CLK_HZ (27_000_000),
         .BAUD   (115_200)
     ) u_uart_tx (
         .clk    (clk_sys),
@@ -211,10 +211,9 @@ module cpu_gpu_top #(
         .busy   (uart_busy)
     );
 
-    // 26_physical_pins/button_input.sv de-bounced 270_000 cycles at 27 MHz;
-    // 630_000 keeps the same ~10 ms at 63 MHz.
+    // 270_000 cycles at 27 MHz keeps the debounce interval near 10 ms.
     button_input #(
-        .DEBOUNCE_CYCLES(630_000)
+        .DEBOUNCE_CYCLES(270_000)
     ) u_button (
         .clk           (clk_sys),
         .reset         (rst_sys),
@@ -231,7 +230,7 @@ module cpu_gpu_top #(
     logic       uart_rx_overrun;
 
     uart_rx #(
-        .CLK_HZ(63_000_000),
+        .CLK_HZ(27_000_000),
         .BAUD  (115_200)
     ) u_uart_rx (
         .clk     (clk_sys),
@@ -256,7 +255,9 @@ module cpu_gpu_top #(
     logic [8:0]  ldr_len;
     logic        mmio_rx_pop;
 
-    program_loader u_loader (
+    program_loader #(
+        .TIMEOUT_CYCLES(5_400_000) // 200 ms at 27 MHz
+    ) u_loader (
         .clk            (clk_sys),
         .rst            (rst_sys),
         .rx_data        (uart_rx_data),
@@ -514,7 +515,7 @@ module cpu_gpu_top #(
     );
 
     // ==================================================================
-    // 8. SDRAM: display (a) + GPU draw (b) + CPU (c) -> 63 MHz controller
+    // 8. SDRAM: display (a) + GPU draw (b) + CPU (c) -> 27 MHz controller
     // ==================================================================
     logic        mem_req, mem_we, mem_ack, mem_rvalid, mem_wnext;
     logic [20:0] mem_addr;
@@ -575,13 +576,10 @@ module cpu_gpu_top #(
         .m_wnext (mem_wnext)
     );
 
-    // rd_sample = 5 is the only sampling point the GPU project measured as
-    // correct for burst reads at 63 MHz on this board (sdram_ctrl.sv header:
-    // "on the real board at 63 MHz only h = 5 reads a burst correctly"; it is
-    // the reset value of MCU mem_test's MEM_CFG register). It is hard-wired
-    // here because mem_test is not part of the reduced configuration.
+    // Retain the upstream rd_sample = 5. Integrated CPU/GPU diagnostics pass
+    // for both single-word and four-word reads at the 27 MHz system setting.
     sdram_ctrl #(
-        .CLK_HZ(63_000_000)
+        .CLK_HZ(27_000_000)
     ) u_sdram (
         .clk        (clk_sys),
         .rst        (rst_sys),
@@ -612,9 +610,8 @@ module cpu_gpu_top #(
 
     assign IO_sdram_dq = sdram_dq_oe ? sdram_dq_out : 32'bz;
 
-    // Physical SDRAM clock: same trick as top_core.sv -- drive 0 on the rising
-    // edge and 1 on the falling edge of the PLL's phase-shifted output, which
-    // with PSDA = 0 gives the 180 degree clock the controller expects.
+    // The controller runs from the 27 MHz oscillator. This ODDR generates the
+    // inverted SDRAM clock, giving the controller its required half-cycle phase.
     ODDR u_sdram_clk (
         .D0 (1'b0),
         .D1 (1'b1),
