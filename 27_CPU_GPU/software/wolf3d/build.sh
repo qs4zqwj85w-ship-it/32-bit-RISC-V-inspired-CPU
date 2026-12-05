@@ -1,30 +1,20 @@
 #!/usr/bin/env bash
-# Build software/wolf3d into the image the UART loader accepts.
+# Build the standalone software/wolf3d/src raycaster into the UART-loader image.
 #
 #   ./build.sh
 #
-# Output: wolf3d.hex next to this script ($readmemh words, one 32-bit
-# little-endian word per line).  Intermediate files go to ${OUT}, which
-# defaults to a directory under $TMPDIR so nothing else lands in the tree.
+# Output: wolf3d.hex next to this script by default; set HEX to write elsewhere.
+# Intermediate files go to ${OUT}, which defaults under $TMPDIR.
 #
 # The image is linked at CPU 0x0008_0000, where 27_CPU_GPU/program_loader.sv
-# writes the payload and where the BRAM stub (software/boot_stub.hex,
-# `jal zero, 0x00080000`) jumps.  Same toolchain, flags and checks as
-# 27_CPU_GPU/software/gpu_demo/build.sh, plus an undefined-symbol check so a
-# stray multiply/divide cannot pull in a libgcc helper the image does not have.
-#
-# Send it with:
-#
-#   python3 27_CPU_GPU/tools/send_program.py \
-#       27_CPU_GPU/software/wolf3d/wolf3d.hex -p /dev/cu.usbserial-XXXX
-#
-# Host ray/map test: ./test.sh
+# writes the payload and where the BRAM stub jumps. The same RV32I flags and
+# undefined-symbol checks ensure this image does not depend on libgcc.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SW="$(cd "$HERE/.." && pwd)"              # 27_CPU_GPU/software (for gpu.h)
+SW="$(cd "$HERE/.." && pwd)"
 OUT="${OUT:-${TMPDIR:-/tmp}/wolf3d_build}"
-HEX="$HERE/wolf3d.hex"
+HEX="${HEX:-$HERE/wolf3d.hex}"
 
 for tool in riscv64-elf-gcc riscv64-elf-as riscv64-elf-objcopy \
             riscv64-elf-objdump riscv64-elf-nm python3; do
@@ -39,19 +29,19 @@ CFLAGS="-O1 -ffreestanding -fno-builtin -fno-pic -fno-pie -msmall-data-limit=0
 
 echo "=== 1/5: compile (rv32i_zicsr, ilp32) ==="
 # shellcheck disable=SC2086
-riscv64-elf-gcc $ARCH $CFLAGS -I"$SW" -I"$HERE" -S "$HERE/main.c" -o "$OUT/main.s"
+riscv64-elf-gcc $ARCH $CFLAGS -I"$SW" -I"$HERE/src" -S "$HERE/src/main.c" -o "$OUT/main.s"
 # shellcheck disable=SC2086
-riscv64-elf-gcc $ARCH $CFLAGS -I"$SW" -I"$HERE" -S "$HERE/raycast.c" -o "$OUT/raycast.s"
+riscv64-elf-gcc $ARCH $CFLAGS -I"$SW" -I"$HERE/src" -S "$HERE/src/raycaster.c" -o "$OUT/raycaster.s"
 
 echo "=== 2/5: assemble ==="
-riscv64-elf-as $ARCH -o "$OUT/main.o"    "$OUT/main.s"
-riscv64-elf-as $ARCH -o "$OUT/raycast.o" "$OUT/raycast.s"
-riscv64-elf-as $ARCH -o "$OUT/start.o"   "$HERE/start.S"
+riscv64-elf-as $ARCH -o "$OUT/main.o"      "$OUT/main.s"
+riscv64-elf-as $ARCH -o "$OUT/raycaster.o" "$OUT/raycaster.s"
+riscv64-elf-as $ARCH -o "$OUT/start.o"     "$HERE/start.S"
 
 echo "=== 3/5: link (entry 0x0008_0000) ==="
 riscv64-elf-gcc $ARCH -nostdlib -nostartfiles -fno-pic -fno-pie \
     -Wl,-T,"$HERE/link.ld" -Wl,--no-relax \
-    -o "$OUT/wolf3d.elf" "$OUT/start.o" "$OUT/raycast.o" "$OUT/main.o"
+    -o "$OUT/wolf3d.elf" "$OUT/start.o" "$OUT/raycaster.o" "$OUT/main.o"
 
 entry="$(riscv64-elf-nm "$OUT/wolf3d.elf" | awk '$3 == "_start" { print $1 }')"
 if [[ -z "$entry" ]]; then
@@ -72,8 +62,6 @@ if riscv64-elf-objdump -d "$OUT/wolf3d.elf" |
 fi
 echo "    no M-extension instructions"
 
-# -nostdlib means nothing can resolve these: any multiply, divide or floating
-# point operation left in would become an undefined __mulsi3 / __divsf3 &c.
 undef="$(riscv64-elf-nm -u "$OUT/wolf3d.elf")"
 if [[ -n "$undef" ]]; then
     echo "ERROR: unresolved symbols (no libgcc in this image):" >&2
@@ -93,9 +81,9 @@ out, hexpath = Path(sys.argv[1]), Path(sys.argv[2])
 data = (out / "wolf3d.bin").read_bytes()
 if not data:
     sys.exit("ERROR: empty image")
-data += b"\x00" * ((-len(data)) % 4)          # whole 32-bit words
+data += b"\x00" * ((-len(data)) % 4)
 
-MAX = 0x0007_8000                             # loader limit, 480 KiB
+MAX = 0x0007_8000
 if len(data) > MAX:
     sys.exit(f"ERROR: image is {len(data)} bytes, the loader accepts {MAX}")
 
@@ -107,8 +95,8 @@ if words[0] == "00000000":
 hexpath.write_text("\n".join(words) + "\n")
 
 total = 0
-for w in words:
-    total = (total + int(w, 16)) & 0xFFFF_FFFF
+for word in words:
+    total = (total + int(word, 16)) & 0xFFFF_FFFF
 print(f"    {hexpath.name}: {len(words)} words, {len(data)} bytes, "
       f"checksum 0x{total:08X} (limit {MAX} bytes)")
 print(f"    first word {words[0]} (must be a RV32I instruction, not 0)")
